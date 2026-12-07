@@ -534,11 +534,13 @@ erlang = "29.0.2"        # wx 3.2 build, Erlang compiled from source, LD_LIBRARY
 The C/C++ build tools come from mise:
 
 ```toml
-"pipx:clang-tidy" = "23.1.4"      # see "Open" below
 cmake = "4.5.0"                   # the cluster's is 3.22
 ninja = "1.13.2"                  # not on the cluster
 pixi = "0.84.2"                   # for the compilers, below
 ```
+
+Extras are only set up for tools in the config. Global npm packages go in
+`~/Apps/etc/npm-globals.txt`, one per line.
 
 ## Compilers (pixi)
 
@@ -551,12 +553,17 @@ after a wipe. Its manifest is `~/Apps/etc/pixi/manifests/pixi-global.toml`
 ```toml
 [envs.cxx]
 channels = ["conda-forge"]
-dependencies = { gxx = "16.2.0.*", gcc = "16.2.0.*", clangxx = "23.1.5.*", clang = "23.1.5.*", clang-format = "23.1.5.*", libcxx-devel = "23.1.5.*" }
-exposed = { gcc = "gcc", cc = "gcc", "g++" = "g++", "c++" = "g++", clang = "clang", "clang++" = "clang++", clang-format = "clang-format" }
+dependencies = { gxx = "16.2.0.*", gcc = "16.2.0.*", clangxx = "23.1.5.*", clang = "23.1.5.*", clang-format = "23.1.5.*", clang-tools = "23.1.5.*", libcxx-devel = "23.1.5.*", catch2 = "3.16.1.*", valgrind = "3.28.0.*" }
+# exposed: gcc, cc, g++, c++, cpp, gcc-ar/-nm/-ranlib, gcov*, clang, clang++,
+# clang-cpp, clang-format, clang-tidy, valgrind, vgdb, ms_print,
+# callgrind_annotate, cg_annotate; not clangd (see below)
 ```
 
 Change it with `pixi global install`/`remove` (with `PIXI_HOME` from
-`shell/*.snippet`), not by hand. Why pixi and not mise's `conda:` backend:
+`shell/*.snippet`), not by hand. Without `--expose`, `pixi global install`
+exposes every binary of the environment; with it, the listed ones replace all
+others. To add one, use `pixi global expose add --environment cxx name=binary`.
+Why pixi and not mise's `conda:` backend:
 pixi hardlinks every environment's files from one package cache on the same
 file system, where mise copies each tool's dependencies into a prefix of its
 own (g++ and clang shared 1.7 GB in one environment, 2.3 GB as two mise
@@ -571,25 +578,37 @@ before submitting.
 CMake finds the compiler as `c++` on `PATH`. A JetBrains IDE installed with
 `jb-bootstrap` reads the login shell's environment and finds the same
 compilers. The cluster's CLion flatpak doesn't, and falls back to
-`/usr/bin/c++`, the system's clang 12, which can't build C++23. Set
-`CMAKE_GENERATOR=Ninja` (or pass `-G Ninja`) to use Ninja from the command
-line. Use `clangd-bootstrap` for clangd, not conda's `clang-tools`: its
-clangd and clang-tidy can't find clang's built-in headers and would shadow the
-`~/bin/clangd` wrapper.
+`/usr/bin/c++`, the system's clang 12, which can't build C++23. The shell
+snippets set `CMAKE_GENERATOR=Ninja`, `CMAKE_BUILD_PARALLEL_LEVEL=8` (with
+Makefiles a bare `-j` means unlimited jobs, which runs the machine out of
+memory on a fresh build) and `CMAKE_PREFIX_PATH` to the environment, so
+`find_package(Catch2)` finds the packaged Catch2 instead of building one.
+
+`clang-tidy` comes from conda-forge's `clang-tools` in the same environment,
+so it finds GCC 16's `libstdc++` and clang's built-in headers next to it, with
+no extra flags (in a separate prefix it fell back to the system's GCC 12
+headers). Only `clang-tidy` is exposed: clangd still comes from
+`clangd-bootstrap`, whose `~/bin/clangd` wrapper conda's clangd would shadow.
+
+Sanitizers work with both compilers: ASan, UBSan, LSan and TSan with
+`-fsanitize=...`. MSan (clang only) works for C; for C++ it reports false
+positives through the uninstrumented `libstdc++` (see "Open"). `valgrind`
+3.28 comes from the environment too; the cluster's `/usr/bin/valgrind` is
+3.18.
 
 `clang++-libcxx` (installed to `~/Apps/bin`) runs clang++ against libc++ with
 extensive hardening, which traps on checks like out-of-range `operator[]`.
-Use it as the compiler of a separate build directory:
+Use it as the compiler of a separate build directory. The packaged Catch2 is
+built against `libstdc++`, so such a directory builds its own:
 
 ```sh
-cmake -S . -B build-libcxx -DCMAKE_CXX_COMPILER=clang++-libcxx
+cmake -S . -B build-libcxx -DCMAKE_CXX_COMPILER=clang++-libcxx \
+    -DCMAKE_DISABLE_FIND_PACKAGE_Catch2=ON
 ```
 
 For a message instead of a bare trap, add
 `-U_LIBCPP_HARDENING_MODE -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG`.
-
-Extras are only set up for tools in the config. Global npm packages go in
-`~/Apps/etc/npm-globals.txt`, one per line.
+libc++ 23 lacks some C++23 views that `libstdc++` has (`views::chunk`).
 
 Single-binary CLI tools that publish GitHub releases need no bootstrap of
 their own: mise's registry installs them through the `aqua:` backend, which
@@ -639,15 +658,12 @@ there, otherwise downloaded again.
 
 ## Open
 
-- MemorySanitizer: conda-forge's clang ships the MSan runtime, but MSan also needs
-  a libc++ built with `-fsanitize=memory`, which nobody ships. Plan: build
-  libc++/libc++abi 23.1.5 with MSan in CI and add a `clang++-msan` launcher
-  next to `clang++-libcxx`.
-- `clang-tidy` from the command line reads the system GCC 12 headers
-  (`'print' file not found`), because unlike clangd it has no
-  `--query-driver`. `--extra-arg-before=--gcc-install-dir=<dir of
-  $(g++ -print-libgcc-file-name)>` fixes it. Either wrap it, or rely on
-  clangd's built-in clang-tidy in the editor.
+- MemorySanitizer for C++: it works for C, but C++ needs a libc++ built with
+  `-fsanitize=memory`, which nobody ships. For uninitialized reads in C++,
+  valgrind and `-Wuninitialized` cover it for now. If a project needs MSan:
+  build libc++/libc++abi 23.1.5 with `LLVM_USE_SANITIZER=MemoryWithOrigins`
+  in CI, with the same clang from pixi, and add a `clang++-msan` launcher next
+  to `clang++-libcxx`.
 - `42-dev-uninstall` leaves a JetBrains IDE's `$SGO/jetbrains-config/<ide>`
   and `/goinfre/$USER/jetbrains/<ide>` behind.
 

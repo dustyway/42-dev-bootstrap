@@ -26,6 +26,13 @@ export PATH="$MISE_DATA_DIR/shims:$PATH"
 export PIXI_HOME="/sgoinfre/goinfre/Perso/${USER}/pixi"
 export PIXI_CACHE_DIR="$PIXI_HOME/cache"
 export PATH="$PIXI_HOME/bin:$PATH"
+# CMake: find libraries from the pixi environment (e.g. Catch2), use Ninja for
+# new build dirs, and cap parallel jobs: with Makefiles a bare `-j` means
+# unlimited jobs, and a fresh build compiling a dependency like Catch2 then
+# starts 100+ compilers and runs the machine out of memory.
+export CMAKE_PREFIX_PATH="$PIXI_HOME/envs/cxx${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
+export CMAKE_GENERATOR=Ninja
+export CMAKE_BUILD_PARALLEL_LEVEL=8
 # uv tool venvs (aider, etc.) live on sgoinfre — Python deps are 200+ MB
 # each and would chew through the 5 GB $HOME quota.
 export UV_TOOL_DIR="/sgoinfre/goinfre/Perso/${USER}/uv-tools"

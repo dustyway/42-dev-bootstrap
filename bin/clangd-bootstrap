@@ -14,8 +14,8 @@
 #
 # clang-format is not included: the zip ships clangd and its resource
 # headers only. clangd has libFormat built in, so editor formatting through
-# the LSP picks up ~/.clang-format. For the CLI, use conda:clang-format via
-# mise.
+# the LSP picks up ~/.clang-format. For the CLI, use clang-format from the
+# pixi cxx environment (pixi-bootstrap).
 #
 # Usage:  clangd-bootstrap [VERSION]
 #
@@ -56,13 +56,15 @@ if needs_install "$APP_HOME" "$VERSION" bin/clangd; then
     install_commit "$APP_HOME" "$VERSION"
 fi
 
-# Wrapper instead of a symlink, to pass --query-driver. Compilers from mise
-# (e.g. conda:gxx's g++ 16) live under MISE_DATA_DIR, and clangd only asks a
-# compiler for its system include paths when --query-driver allows it.
+# Wrapper instead of a symlink, to pass --query-driver. The compilers (g++ 16,
+# clang++ 23) live under PIXI_HOME (pixi-bootstrap), other tools under
+# MISE_DATA_DIR, and clangd only asks a compiler for its system include paths
+# when --query-driver allows it.
 # Otherwise clangd falls back to the system GCC 12 headers and reports
 # C++23 headers such as <print> as missing.
 MISE_DATA="${MISE_DATA_DIR:-$SGO/mise-data}"
+PIXI_DIR="${PIXI_HOME:-$SGO/pixi}"
 write_launcher clangd <<WRAPPER
 #!/bin/sh
-exec "$APP_HOME/bin/clangd" --query-driver="$MISE_DATA/**" "\$@"
+exec "$APP_HOME/bin/clangd" --query-driver="$PIXI_DIR/**,$MISE_DATA/**" "\$@"
 WRAPPER
