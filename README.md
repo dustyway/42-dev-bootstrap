@@ -553,7 +553,7 @@ after a wipe. Its manifest is `~/Apps/etc/pixi/manifests/pixi-global.toml`
 ```toml
 [envs.cxx]
 channels = ["conda-forge"]
-dependencies = { gxx = "16.2.0.*", gcc = "16.2.0.*", clangxx = "23.1.5.*", clang = "23.1.5.*", clang-format = "23.1.5.*", clang-tools = "23.1.5.*", libcxx-devel = "23.1.5.*", catch2 = "3.16.1.*", valgrind = "3.28.0.*" }
+dependencies = { gxx = "16.2.0.*", gcc = "16.2.0.*", clangxx = "23.1.5.*", clang = "23.1.5.*", clang-format = "23.1.5.*", clang-tools = "23.1.5.*", libcxx-devel = "23.1.5.*", catch2 = "3.16.1.*", valgrind = "3.28.0.*", glfw = "3.5.1.*", libgl-devel = "1.7.0.*" }
 # exposed: gcc, cc, g++, c++, cpp, gcc-ar/-nm/-ranlib, gcov*, clang, clang++,
 # clang-cpp, clang-format, clang-tidy, valgrind, vgdb, ms_print,
 # callgrind_annotate, cg_annotate; not clangd (see below)
@@ -570,6 +570,16 @@ own (g++ and clang shared 1.7 GB in one environment, 2.3 GB as two mise
 tools), and mise only exposes a package's own binaries, so `gcc`, `cc` and
 `clang` stayed the system ones. Programs built with these compilers find the
 newer `libstdc++` through an rpath, without `LD_LIBRARY_PATH`.
+
+GLFW and the OpenGL headers and `libGL` (`glfw`, `libgl-devel`) are in the
+environment too, for ImGui/ImPlot programs. The cluster has them in `/usr`, but
+these compilers use their own sysroot and don't search `/usr/include` or
+`/usr/lib`, and the linker misses the system libraries' own dependencies
+(libX11). From the environment, CMake's `find_package(glfw3)` and
+`find_package(OpenGL)` (with `OpenGL_GL_PREFERENCE LEGACY`: libglvnd's `libGL`,
+not the split `libOpenGL` + `libGLX`) find them once the environment's prefix is
+in `CMAKE_PREFIX_PATH`. At run time libglvnd hands over to the system's Mesa
+driver.
 
 `$PIXI_HOME/bin` comes first in `PATH`, so `cc` is GCC 16 too. 42 projects are
 evaluated with the cluster's `cc` (clang 12): compile once with `/usr/bin/cc`
