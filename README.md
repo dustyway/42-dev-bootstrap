@@ -578,8 +578,10 @@ these compilers use their own sysroot and don't search `/usr/include` or
 (libX11). From the environment, CMake's `find_package(glfw3)` and
 `find_package(OpenGL)` (with `OpenGL_GL_PREFERENCE LEGACY`: libglvnd's `libGL`,
 not the split `libOpenGL` + `libGLX`) find them once the environment's prefix is
-in `CMAKE_PREFIX_PATH`. At run time libglvnd hands over to the system's Mesa
-driver.
+in `CMAKE_PREFIX_PATH`. A Makefile needs nothing extra: g++ and clang++ from
+the environment search its `include` and `lib` by default, so `-lglfw -lGL`
+links, and the rpath finds them at run time. At run time libglvnd hands over to
+the system's Mesa driver.
 
 `$PIXI_HOME/bin` comes first in `PATH`, so `cc` is GCC 16 too. 42 projects are
 evaluated with the cluster's `cc` (clang 12): compile once with `/usr/bin/cc`
